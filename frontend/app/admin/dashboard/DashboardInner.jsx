@@ -416,7 +416,7 @@ export default function DashboardInner() {
   /* ===== UI ===== */
   return (
     <AdminGuard>
-      <section className="container-default py-8">
+      <section className="container-default py-20">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -432,7 +432,7 @@ export default function DashboardInner() {
               </div>
             )}
             <div>
-              <h2 className="text-2xl font-bold">{COMPANY_NAME} • Panel Admin</h2>
+              <h2 className="text-2xl font-bold py-10">{COMPANY_NAME} • Panel Admin</h2>
               {lastUpdated && (
                 <p className="text-xs text-slate-500">
                   Actualizado: {fmtDT(lastUpdated)}

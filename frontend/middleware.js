@@ -13,6 +13,11 @@ const DEFAULT_LOCALE = 'en';
 export function middleware(req) {
   const { pathname, searchParams } = req.nextUrl;
 
+   // 1) Excluir /admin completamente
+  if (pathname.startsWith('/admin')) {
+    return NextResponse.next();
+  }
+
   // ✅ Skip static files, API routes, and Next internals
   if (
     pathname.startsWith('/_next') ||

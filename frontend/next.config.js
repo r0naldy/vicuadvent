@@ -27,6 +27,8 @@ const nextConfig = {
       { protocol: 'https', hostname: 'vicuadvent.com', pathname: '/uploads/**' },
       { protocol: 'https', hostname: 'www.titilab.store', pathname: '/uploads/**' },
       { protocol: 'https', hostname: 'titilab.store', pathname: '/uploads/**' },
+      // 🆕 Agregado para imágenes temporales de Unsplash
+      { protocol: 'https', hostname: 'images.unsplash.com', pathname: '/**' },
     ],
     formats: ['image/webp', 'image/avif'],
     minimumCacheTTL: 60,

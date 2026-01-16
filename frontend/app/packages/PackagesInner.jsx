@@ -1,16 +1,13 @@
-// frontend/app/packages/PackagesInner.jsx
-/* eslint-disable @next/next/no-img-element */
-
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams, usePathname } from 'next/navigation';
+import { useRouter, useSearchParams, usePathname, useParams } from 'next/navigation';
 import { API_BASE } from '@/app/lib/config';
 import { mediaUrl } from '@/app/lib/media';
 import 'leaflet/dist/leaflet.css';
+import { Search, MapPin, Star, X, Clock, Filter, ChevronDown, ChevronUp } from 'lucide-react';
 
-/* =================== Translation helper =================== */
 async function loadMessages(locale) {
   try {
     const mod = await import(`@/messages/${locale}.json`);
@@ -22,7 +19,6 @@ async function loadMessages(locale) {
 }
 const tr = (dict, key, fallback) => dict?.[key] ?? (fallback ?? key);
 
-/* =================== helpers =================== */
 const money = (v, curr = 'PEN', locale = 'en-US') =>
   new Intl.NumberFormat(locale, {
     style: 'currency',
@@ -30,22 +26,20 @@ const money = (v, curr = 'PEN', locale = 'en-US') =>
     maximumFractionDigits: 2,
   }).format(Number(v || 0));
 
-const CITIES = ['', 'Puno', 'Cusco', 'Lima', 'Arequipa', 'Others'];
 const LIMIT_OPTIONS = [9, 12, 24, 48];
 const RAW_SORTS = [
-  { v: '', label: 'Relevance', key: 'sort.relevance' },
-  { v: 'price_asc', label: 'Price ↑', key: 'sort.priceAsc' },
-  { v: 'price_desc', label: 'Price ↓', key: 'sort.priceDesc' },
-  { v: 'recent', label: 'Most recent', key: 'sort.recent' },
+  { v: '', label: 'Relevancia', key: 'sort.relevance' },
+  { v: 'price_asc', label: 'Precio: Menor a Mayor', key: 'sort.priceAsc' },
+  { v: 'price_desc', label: 'Precio: Mayor a Menor', key: 'sort.priceDesc' },
+  { v: 'recent', label: 'Más recientes', key: 'sort.recent' },
 ];
 
-// Default map centers per city (fallbacks for missing coords)
 const CITY_CENTER = {
-  Puno:     { lat: -15.8402, lng: -70.0219 },
-  Cusco:    { lat: -13.5319, lng: -71.9675 },
-  Lima:     { lat: -12.0464, lng: -77.0428 },
-  Arequipa: { lat: -16.4090, lng: -71.5375 },
-  Others:   { lat:  -9.1899, lng: -75.0152 }, // Peru centroid/fallback
+  Puno: { lat: -15.8402, lng: -70.0219 },
+  Cusco: { lat: -13.5319, lng: -71.9675 },
+  Lima: { lat: -12.0464, lng: -77.0428 },
+  Arequipa: { lat: -16.409, lng: -71.5375 },
+  Others: { lat: -9.1899, lng: -75.0152 },
 };
 
 const toNumOrNull = (v) => {
@@ -72,22 +66,13 @@ const withinBounds = (p, b) => {
   return (
     typeof lat === 'number' &&
     typeof lng === 'number' &&
-    lat <= b.n && lat >= b.s &&
-    lng <= b.e && lng >= b.w
+    lat <= b.n &&
+    lat >= b.s &&
+    lng <= b.e &&
+    lng >= b.w
   );
 };
 
-/* =================== Leaflet Map (inline) =================== */
-/**
- * PackagesMap: tiny Leaflet wrapper with thumbnail markers
- * Props:
- * - packages: Array<{ location:{lat,lng}, title, price/effectivePrice, currency, markerThumb, _id/id/slug }>
- * - center: {lat,lng} default center
- * - zoom: number
- * - onSelect(pkg) / selectedId
- * - onBoundsChanged({n,s,e,w})
- * - t: translations dict for map strings
- */
 function PackagesMap({
   packages = [],
   center = CITY_CENTER.Others,
@@ -98,10 +83,9 @@ function PackagesMap({
   t = {},
 }) {
   const mapRef = useRef(null);
-  const LRef = useRef(null);      // keep leaflet module
-  const markersRef = useRef([]);  // keep current markers
+  const LRef = useRef(null);
+  const markersRef = useRef([]);
 
-  // init map once
   useEffect(() => {
     let mounted = true;
 
@@ -110,7 +94,6 @@ function PackagesMap({
       if (!mounted) return;
       LRef.current = L;
 
-      // Fix default icon paths when bundling with Next
       delete L.Icon.Default.prototype._getIconUrl;
 
       const map = L.map(mapRef.current, {
@@ -119,60 +102,50 @@ function PackagesMap({
         scrollWheelZoom: true,
       });
 
-      // OSM tiles
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 18,
-        attribution:
-          '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
       }).addTo(map);
 
-      // report bounds
       const report = () => {
         const b = map.getBounds();
         onBoundsChanged?.({
-          n: b.getNorth(), s: b.getSouth(),
-          e: b.getEast(),  w: b.getWest(),
+          n: b.getNorth(),
+          s: b.getSouth(),
+          e: b.getEast(),
+          w: b.getWest(),
         });
       };
       map.on('moveend', report);
       setTimeout(report, 0);
 
-      // fit to markers if any
       if (packages.length > 0) {
-        const bounds = L.latLngBounds(
-          packages.map(p => [p.location.lat, p.location.lng])
-        );
+        const bounds = L.latLngBounds(packages.map((p) => [p.location.lat, p.location.lng]));
         if (bounds.isValid()) {
           map.fitBounds(bounds.pad(0.2), { animate: false });
         }
       }
 
-      // save leaflet map instance
       mapRef.current._leafletInstance = map;
     })();
 
-    return () => { 
+    return () => {
       mounted = false;
-      // Cleanup map instance
       if (mapRef.current?._leafletInstance) {
         mapRef.current._leafletInstance.remove();
         mapRef.current._leafletInstance = null;
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // render markers when packages change
   useEffect(() => {
     const map = mapRef.current?._leafletInstance;
     const L = LRef.current;
     if (!map || !L) return;
 
-    // clear old
-    markersRef.current.forEach(m => m.remove());
+    markersRef.current.forEach((m) => m.remove());
     markersRef.current = [];
 
-    // add new
     packages.forEach((p) => {
       const isSel = (p._id || p.id || p.slug) === selectedId;
 
@@ -189,9 +162,7 @@ function PackagesMap({
         popupAnchor: [0, -90],
       });
 
-      const marker = L.marker([p.location.lat, p.location.lng], { icon })
-        .addTo(map)
-        .on('click', () => onSelect?.(p));
+      const marker = L.marker([p.location.lat, p.location.lng], { icon }).addTo(map).on('click', () => onSelect?.(p));
 
       marker.bindTooltip(
         `<div style="font-weight:600">${p.title || 'Package'}</div>
@@ -202,138 +173,115 @@ function PackagesMap({
       markersRef.current.push(marker);
     });
 
-    // CSS for markers (scoped via a style tag)
     const styleId = 'thumb-marker-style';
     if (!document.getElementById(styleId)) {
       const style = document.createElement('style');
       style.id = styleId;
       style.innerHTML = `
-        .thumb-marker .thumb-wrap{
-          position: relative;
-          width: 80px; height: 80px;
-          border-radius: 16px;
-          box-shadow: 0 6px 18px rgba(0,0,0,.18);
-          overflow: hidden;
-          border: 2px solid rgba(255,255,255,.9);
-          background: #fff;
-        }
-        .thumb-marker .thumb-wrap.thumb-selected{ outline: 3px solid #2f855a; }
-        .thumb-marker .thumb-img{
-          width: 100%; height: 100%;
-          background-size: cover;
-          background-position: center;
-          transform: scale(1.0);
-          transition: transform .2s ease;
-        }
-        .thumb-marker .thumb-wrap:hover .thumb-img{ transform: scale(1.06); }
-        .thumb-marker .thumb-price{
-          position: absolute; left: 6px; bottom: 6px;
-          padding: 2px 6px; border-radius: 10px;
-          background: rgba(0,0,0,.65); color:#fff;
-          font-size: 11px; font-weight: 600;
-        }
+        .thumb-marker .thumb-wrap{position:relative;width:80px;height:80px;border-radius:16px;box-shadow:0 6px 22px rgba(14,55,74,.18);overflow:hidden;border:2px solid rgba(255,255,255,.95);background:linear-gradient(180deg,rgba(255,255,255,0.85),rgba(255,255,255,0.78))}
+        .thumb-marker .thumb-wrap.thumb-selected{box-shadow:0 10px 30px rgba(0,134,192,0.28);transform:translateY(-4px)}
+        .thumb-marker .thumb-img{width:100%;height:100%;background-size:cover;background-position:center;transform:scale(1.0);transition:transform .25s cubic-bezier(.2,.9,.2,1)}
+        .thumb-marker .thumb-wrap:hover .thumb-img{transform:scale(1.09)}
+        .thumb-marker .thumb-price{position:absolute;left:6px;bottom:6px;padding:4px 8px;border-radius:999px;background:linear-gradient(90deg,#0086C0,#0E374A);color:#fff;font-size:11px;font-weight:700;box-shadow:0 6px 14px rgba(14,55,74,.18)}
       `;
       document.head.appendChild(style);
     }
   }, [packages, selectedId, onSelect]);
 
-  return (
-    <div ref={mapRef} className="h-[70vh] w-full rounded-xl border border-slate-200 shadow overflow-hidden" />
-  );
+  return <div ref={mapRef} className="h-[600px] w-full rounded-xl shadow-sm border border-slate-200 overflow-hidden" />;
 }
-
-/* =================== Main Page (list + map) =================== */
 
 export default function PackagesInner({ initial }) {
   const router = useRouter();
   const sp = useSearchParams();
   const pathname = usePathname();
-  const locale = (pathname.split('/')[1] || 'es').split('?')[0]; // detect from /en/packages
+  const params = useParams();
+  const locale = params?.locale || 'es';
 
   const [tt, setTT] = useState({});
   useEffect(() => {
     loadMessages(locale).then(setTT);
   }, [locale]);
 
-  // Localize sort labels on the fly (fallback to English labels)
   const SORTS = useMemo(
-    () =>
-      RAW_SORTS.map(s => ({
-        v: s.v,
-        label: tr(tt, s.key, s.label),
-      })),
+    () => RAW_SORTS.map((s) => ({ v: s.v, label: tr(tt, s.key, s.label) })),
     [tt]
   );
 
-  // --- NoSSR gate for map subtree: fixes hydration mismatch ---
+  // CIUDADES - Usando valores fijos para el filtro
+  const CITIES = useMemo(() => [
+    { value: '', label: tr(tt, 'allCities', 'Todas las ciudades') },
+    { value: 'Puno', label: 'Puno' },
+    { value: 'Cusco', label: 'Cusco' },
+    { value: 'Lima', label: 'Lima' },
+    { value: 'Arequipa', label: 'Arequipa' },
+    { value: 'Others', label: tr(tt, 'otherCities', 'Otras ciudades') }
+  ], [tt]);
+
   const [isClient, setIsClient] = useState(false);
   useEffect(() => setIsClient(true), []);
 
-  // ---- STATE (seeded from SSR) ----
-  const [q, setQ]               = useState(initial?.query?.q || '');
-  const [city, setCity]         = useState(initial?.query?.city || '');
+
+  // Estados - Inicializar con valores vacíos para "todos"
+  const [q, setQ] = useState(initial?.query?.q || '');
+  const [city, setCity] = useState(initial?.query?.city || '');
   const [category, setCategory] = useState(initial?.query?.category || '');
-  const [maxDur, setMaxDur]     = useState(initial?.query?.maxDur || '');
+  const [maxDur, setMaxDur] = useState(initial?.query?.maxDur || '');
   const [minPrice, setMinPrice] = useState(initial?.query?.minPrice || '');
   const [maxPrice, setMaxPrice] = useState(initial?.query?.maxPrice || '');
-  const [sort, setSort]         = useState(initial?.query?.sort || '');
-  const [page, setPage]         = useState(initial?.page || 1);
-  
-  // Fix: Initialize state consistently between server and client
+  const [sort, setSort] = useState(initial?.query?.sort || '');
+  const [page, setPage] = useState(initial?.page || 1);
   const [limit, setLimit] = useState(12);
   const [view, setView] = useState('list');
+  const [showFilters, setShowFilters] = useState(true);
 
-  // Fix: Initialize state in useEffect to ensure consistency
   useEffect(() => {
     const savedLimit = Number(typeof window !== 'undefined' ? localStorage.getItem('pk_limit') : 0);
-    const initialLimit = Number.isFinite(savedLimit) && savedLimit > 0 ? savedLimit : (initial?.limit || 12);
+    const initialLimit = Number.isFinite(savedLimit) && savedLimit > 0 ? savedLimit : initial?.limit || 12;
     setLimit(initialLimit);
 
     const pref = typeof window !== 'undefined' ? localStorage.getItem('pk_view') : '';
-    const initialView = (initial?.query?.view === 'map' || pref === 'map') ? 'map' : 'list';
+    const initialView = initial?.query?.view === 'map' || pref === 'map' ? 'map' : 'list';
     setView(initialView);
   }, [initial]);
 
-  const [items, setItems]     = useState(initial?.items || []);
+  const [items, setItems] = useState(initial?.items || []);
   const [loading, setLoading] = useState(false);
-  const [err, setErr]         = useState(initial?.error || '');
-
-  // Map UI state
-  const [mapBounds, setMapBounds] = useState(null);   // {n,s,e,w}
+  const [err, setErr] = useState(initial?.error || '');
+  const [mapBounds, setMapBounds] = useState(null);
   const [mapFilterActive, setMapFilterActive] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
 
-  // debounce q for fetch + filter
   const [qDeb, setQDeb] = useState((initial?.query?.q || '').trim());
   useEffect(() => {
     const t = setTimeout(() => setQDeb(q.trim()), 300);
     return () => clearTimeout(t);
   }, [q]);
 
-  // Persist prefs
-  useEffect(() => { 
+  useEffect(() => {
     if (typeof window !== 'undefined') {
-      try { localStorage.setItem('pk_view', view); } catch {} 
+      try {
+        localStorage.setItem('pk_view', view);
+      } catch {}
     }
   }, [view]);
-  
-  useEffect(() => { 
+
+  useEffect(() => {
     if (typeof window !== 'undefined') {
-      try { localStorage.setItem('pk_limit', String(limit)); } catch {} 
+      try {
+        localStorage.setItem('pk_limit', String(limit));
+      } catch {}
     }
   }, [limit]);
 
-  // First load if SSR didn't include items
   const didMount = useRef(false);
   useEffect(() => {
     didMount.current = true;
     if (!Array.isArray(initial?.items) || initial.items.length === 0) {
       fetchData();
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Map view: show more by default (client only)
   useEffect(() => {
     if (view === 'map' && limit < 100) {
       setPage(1);
@@ -354,16 +302,12 @@ export default function PackagesInner({ initial }) {
     params.set('page', String(page));
     params.set('limit', String(limit));
     const nextQS = params.toString();
-    const curQS  = sp.toString();
+    const curQS = sp.toString();
     if (nextQS !== curQS) {
-      router.replace(
-        nextQS ? `/${locale}/packages?${nextQS}` : `/${locale}/packages`,
-        { scroll: false }
-      );
+      router.replace(nextQS ? `/${locale}/packages?${nextQS}` : `/${locale}/packages`, { scroll: false });
     }
   }, [qDeb, city, category, maxDur, minPrice, maxPrice, sort, page, limit, view, sp, router, locale]);
 
-  // Abort stale requests
   const abortRef = useRef(null);
 
   const fetchData = useCallback(async () => {
@@ -392,7 +336,7 @@ export default function PackagesInner({ initial }) {
       const res = await fetch(`${API_BASE}/api/packages?${params}`, { cache: 'no-store', signal: ac.signal });
       const json = await res.json().catch(() => ({ items: [] }));
 
-      const listRaw = Array.isArray(json) ? json : (json.items || []);
+      const listRaw = Array.isArray(json) ? json : json.items || [];
       const list = listRaw.map((p) => ({
         ...p,
         media: Array.isArray(p.media) ? p.media.map((m) => ({ ...m, url: mediaUrl(m.url) })) : [],
@@ -408,21 +352,26 @@ export default function PackagesInner({ initial }) {
     }
   }, [qDeb, city, category, maxDur, minPrice, maxPrice, sort, page, limit]);
 
-  // Sync URL + fetch whenever filters/pagination change
   useEffect(() => {
     if (!didMount.current) return;
     syncUrl();
     fetchData();
   }, [syncUrl, fetchData]);
 
-  // Derived categories from current items (stable + sorted)
+  // CATEGORÍAS - Usando valores fijos
   const categories = useMemo(() => {
     const set = new Set();
-    items.forEach((p) => { if (p?.category) set.add(p.category); });
-    return ['', ...Array.from(set).sort((a, b) => String(a).localeCompare(String(b)))];
-  }, [items]);
+    items.forEach((p) => {
+      if (p?.category) set.add(p.category);
+    });
+    const allCategories = Array.from(set).sort((a, b) => String(a).localeCompare(String(b)));
+    
+    return [
+      { value: '', label: tr(tt, 'allCategories', 'Todas las categorías') },
+      ...allCategories.map(cat => ({ value: cat, label: cat }))
+    ];
+  }, [items, tt]);
 
-  // Client-side filter
   const filtered = useMemo(() => {
     const minP = toNumOrNull(minPrice);
     const maxP = toNumOrNull(maxPrice);
@@ -436,34 +385,30 @@ export default function PackagesInner({ initial }) {
       if (city && p.city !== city) return false;
       if (category && p.category !== category) return false;
       if (qDeb) {
-        const t = `${p.title || ''} ${p.description || ''}`;
-        if (!t.toLowerCase().includes(qDeb.toLowerCase())) return false;
+        const txt = `${p.title || ''} ${p.description || ''}`;
+        if (!txt.toLowerCase().includes(qDeb.toLowerCase())) return false;
       }
       return true;
     });
   }, [items, qDeb, city, category, minPrice, maxPrice, maxDur]);
 
-  // Sort
   const sorted = useMemo(() => {
     const val = (p) => Number(p.effectivePrice ?? p.price);
-    if (sort === 'price_asc')  return [...filtered].sort((a, b) => val(a) - val(b));
+    if (sort === 'price_asc') return [...filtered].sort((a, b) => val(a) - val(b));
     if (sort === 'price_desc') return [...filtered].sort((a, b) => val(b) - val(a));
-    if (sort === 'recent')     return [...filtered].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    if (sort === 'recent') return [...filtered].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     return filtered;
   }, [filtered, sort]);
 
-  // Pagination for list view
   const totalFiltered = sorted.length;
   const pages = Math.max(1, Math.ceil(totalFiltered / limit));
   useEffect(() => {
     if (page > pages) setPage(pages);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pages]);
 
   const start = (page - 1) * limit;
   const pageItems = sorted.slice(start, start + limit);
 
-  // Scroll to top on page change (list view)
   const lastPageRef = useRef(page);
   useEffect(() => {
     if (view === 'list' && lastPageRef.current !== page) {
@@ -472,7 +417,6 @@ export default function PackagesInner({ initial }) {
     }
   }, [page, view]);
 
-  // --- Map data with geo fallbacks + marker thumbnails ---
   const mapPackagesBase = useMemo(() => {
     return sorted.map((p) => {
       const hasLat = typeof p?.location?.lat === 'number';
@@ -483,23 +427,23 @@ export default function PackagesInner({ initial }) {
       if (!(hasLat && hasLng)) {
         const key = CITY_CENTER[p?.city] ? p.city : 'Others';
         const center = CITY_CENTER[key] || CITY_CENTER.Others;
-        lat = center.lat; lng = center.lng;
+        lat = center.lat;
+        lng = center.lng;
       }
 
       const thumb = imgListFrom(p)[0];
       return {
         ...p,
-        location: { lat, lng },          // ensure every item has coords for the map
-        markerThumb: thumb,              // for picture markers
-        __fallback: !(hasLat && hasLng), // mark if we used a default
+        location: { lat, lng },
+        markerThumb: thumb,
+        __fallback: !(hasLat && hasLng),
       };
     });
   }, [sorted]);
 
-  // Optional bounds filter ("Search this area")
   const mapPackages = useMemo(() => {
     if (!mapFilterActive || !mapBounds) return mapPackagesBase;
-    return mapPackagesBase.filter(p => withinBounds(p, mapBounds));
+    return mapPackagesBase.filter((p) => withinBounds(p, mapBounds));
   }, [mapPackagesBase, mapFilterActive, mapBounds]);
 
   const selectedPkg = useMemo(() => {
@@ -509,392 +453,535 @@ export default function PackagesInner({ initial }) {
 
   const onApplyFilters = () => setPage(1);
   const onClearFilters = () => {
-    setQ(''); setCity(''); setCategory('');
-    setMaxDur(''); setMinPrice(''); setMaxPrice('');
-    setSort(''); setPage(1);
+    setQ('');
+    setCity('');
+    setCategory('');
+    setMaxDur('');
+    setMinPrice('');
+    setMaxPrice('');
+    setSort('');
+    setPage(1);
   };
 
-  const chips = useMemo(() => {
-    const cs = [];
-    if (city) cs.push({ key: 'city', label: `${tr(tt,'chip.city','City')}: ${city}`, clear: () => setCity('') });
-    if (category) cs.push({ key: 'category', label: `${tr(tt,'chip.category','Category')}: ${category}`, clear: () => setCategory('') });
-    if (toNumOrNull(minPrice) != null) cs.push({ key: 'minPrice', label: `≥ ${money(minPrice)}`, clear: () => setMinPrice('') });
-    if (toNumOrNull(maxPrice) != null) cs.push({ key: 'maxPrice', label: `≤ ${money(maxPrice)}`, clear: () => setMaxPrice('') });
-    if (toNumOrNull(maxDur) != null)   cs.push({ key: 'maxDur',   label: `≤ ${maxDur} ${tr(tt,'hours','h')}`, clear: () => setMaxDur('') });
-    if (qDeb) cs.push({ key: 'q', label: `"${qDeb}"`, clear: () => setQ('') });
-    if (view === 'map' && mapFilterActive) cs.push({ key: 'bounds', label: tr(tt,'bounds','In this area'), clear: () => setMapFilterActive(false) });
-    return cs;
-  }, [city, category, minPrice, maxPrice, maxDur, qDeb, view, mapFilterActive, tt]);
+  const activeFiltersCount = [
+    qDeb, 
+    city, 
+    category, 
+    minPrice, 
+    maxPrice, 
+    maxDur
+  ].filter(Boolean).length;
 
-  /* =================== Render =================== */
+  const vicunaImages = [
+    '/brand/vicuna1.png',
+    '/brand/vicuna2.png',
+    '/brand/vicuna4.png',
+    '/brand/vicuna5.png',
+    '/brand/vicunaa3.png'
+  ];
+
   return (
-    <section className="container-default py-8 space-y-6" aria-busy={loading ? 'true' : 'false'}>
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl md:text-3xl font-bold">
-            {tr(tt, 'title', 'Travel Packages')}
-          </h1>
-          <p className="text-slate-600 text-sm" aria-live="polite">
-            {totalFiltered} {tr(tt, 'results', 'results')}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            className={`btn ${view === 'list' ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => setView('list')}
-            title={tr(tt, 'listView', 'List')}
-          >
-            🗒️ {tr(tt, 'listView', 'List')}
-          </button>
-          <button
-            className={`btn ${view === 'map' ? 'btn-primary' : 'btn-ghost'}`}
-            onClick={() => setView('map')}
-            title={tr(tt, 'mapView', 'Map')}
-          >
-            🗺️ {tr(tt, 'mapView', 'Map')}
-          </button>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="card">
-        <div className="card-body grid grid-cols-1 md:grid-cols-6 gap-3">
-          <div className="md:col-span-2">
-            <label className="sr-only" htmlFor="q">{tr(tt, 'searchPlaceholder', 'Search')}</label>
-            <input
-              id="q"
-              className="input w-full"
-              placeholder={tr(tt, 'searchPlaceholder', 'Search by title or description…')}
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && onApplyFilters()}
-            />
-          </div>
-
+    <div className="min-h-screen bg-white pt-20 md:pt-24">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {/* Header con título y toggle de vista */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 mb-8">
           <div>
-            <label className="sr-only" htmlFor="city">{tr(tt,'allCities','All cities')}</label>
-            <select id="city" className="input w-full" value={city} onChange={(e) => setCity(e.target.value)}>
-              {CITIES.map((c) => (
-                <option key={c || 'all'} value={c}>
-                  {c || tr(tt,'allCities','All cities')}
-                </option>
-              ))}
-            </select>
+            <h1 className="font-bree text-4xl md:text-5xl mb-2" style={{ color: '#0E374A' }}>
+              {tr(tt, 'title', 'VICUÑA ADVENTURES')}
+            </h1>
+            <p className="font-tequilla text-lg" style={{ color: '#0086C0' }}>
+              {totalFiltered} {tr(tt, 'results', 'paquetes disponibles')}
+            </p>
           </div>
 
-          <div>
-            <label className="sr-only" htmlFor="category">{tr(tt,'allCategories','All categories')}</label>
-            <select id="category" className="input w-full" value={category} onChange={(e) => setCategory(e.target.value)}>
-              {categories.map((c) => (
-                <option key={c || 'all'} value={c}>
-                  {c || tr(tt,'allCategories','All categories')}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="sr-only" htmlFor="sort">Sort</label>
-            <select id="sort" className="input w-full" value={sort} onChange={(e) => setSort(e.target.value)}>
-              {SORTS.map((s) => <option key={s.v || 'rel'} value={s.v}>{s.label}</option>)}
-            </select>
-          </div>
-
-          <div className="md:col-span-2 grid grid-cols-3 gap-2">
-            <input
-              className="input w-full"
-              type="number"
-              min={0}
-              placeholder={`${tr(tt,'priceFrom','From')} $`}
-              value={minPrice}
-              onChange={(e) => setMinPrice(e.target.value)}
-            />
-            <input
-              className="input w-full"
-              type="number"
-              min={0}
-              placeholder={`Max $`}
-              value={maxPrice}
-              onChange={(e) => setMaxPrice(e.target.value)}
-            />
-            <input
-              className="input w-full"
-              type="number"
-              min={1}
-              placeholder={`≤ ${tr(tt,'hours','hours')}`}
-              value={maxDur}
-              onChange={(e) => setMaxDur(e.target.value)}
-            />
-          </div>
-
-          <div className="md:col-span-6 flex items-center gap-2">
-            <button className="btn" onClick={onApplyFilters} aria-busy={loading ? 'true' : 'false'}>
-              {tr(tt,'apply','Apply')}
+          <div className="inline-flex rounded-2xl p-1.5 shadow-sm bg-white border-2 border-slate-100">
+            <button onClick={() => setView('list')} className={`px-6 py-2.5 text-sm font-bree rounded-xl transition-all duration-200 ${view === 'list' ? 'text-white shadow-md' : 'text-slate-600 hover:text-slate-900'}`} style={view === 'list' ? { backgroundColor: '#0086C0' } : {}}>
+              🗒️ {tr(tt, 'listView', 'Listado')}
             </button>
-            <button className="btn btn-ghost" onClick={onClearFilters}>
-              {tr(tt,'clear','Clear')}
+            <button onClick={() => setView('map')} className={`px-6 py-2.5 text-sm font-bree rounded-xl transition-all duration-200 ${view === 'map' ? 'text-white shadow-md' : 'text-slate-600 hover:text-slate-900'}`} style={view === 'map' ? { backgroundColor: '#0086C0' } : {}}>
+              🗺️ {tr(tt, 'mapView', 'Mapa')}
             </button>
           </div>
         </div>
 
-        {/* Active chips */}
-        {chips.length > 0 && (
-          <div className="px-4 pb-4 flex flex-wrap gap-2">
-            {chips.map((c) => (
-              <button
-                key={c.key}
-                className="badge bg-slate-100 hover:bg-slate-200"
-                onClick={c.clear}
-                title={tr(tt,'removeFilter','Remove filter')}
-              >
-                {c.label} ✕
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Content */}
-      {err && (
-        <div className="card">
-          <div className="card-body">
-            <p className="text-red-600">{err}</p>
-            <button className="btn btn-ghost mt-2" onClick={fetchData}>
-              {tr(tt,'retry','Retry')}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" aria-hidden="true">
-          {Array.from({ length: 9 }).map((_, i) => (
-            <div key={i} className="card overflow-hidden">
-              <div className="h-56 w-full bg-slate-200 animate-pulse" />
-              <div className="card-body space-y-2">
-                <div className="h-4 bg-slate-200 rounded w-2/3 animate-pulse" />
-                <div className="h-3 bg-slate-200 rounded w-1/2 animate-pulse" />
+        {/* Layout principal con sidebar de filtros */}
+        <div className="flex flex-col lg:flex-row gap-8">
+          {/* Sidebar de filtros */}
+          <div className="lg:w-80 flex-shrink-0">
+            <div className="bg-white rounded-2xl shadow-lg border-2 border-slate-200 p-6 sticky top-24">
+              {/* Header de filtros */}
+              <div className="flex items-center justify-between mb-6">
+                <h2 className="font-bree text-xl" style={{ color: '#0E374A' }}>
+                  <Filter className="inline mr-2" size={20} />
+                  {tr(tt, 'filters', 'Filtros')}
+                </h2>
+                <button 
+                  onClick={() => setShowFilters(!showFilters)}
+                  className="lg:hidden p-1"
+                >
+                  {showFilters ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+                </button>
               </div>
-            </div>
-          ))}
-        </div>
-      ) : view === 'map' ? (
-        // NoSSR gate for map (prevents hydration mismatch)
-        !isClient ? (
-          <div className="card">
-            <div className="h-[70vh] w-full bg-slate-100 rounded-xl flex items-center justify-center">
-              <p className="text-slate-500">{tr(tt,'loadingMap','Loading map...')}</p>
-            </div>
-          </div>
-        ) : (
-          <div className="relative card">
-            <div className="card-body p-0">
-              <PackagesMap
-                packages={mapPackages}
-                onSelect={(p) => setSelectedId(p?._id || p?.id || p?.slug)}
-                selectedId={selectedId}
-                onBoundsChanged={(b) => setMapBounds(b)} // expects {n,s,e,w}
-                center={CITY_CENTER.Others}
-                zoom={5}
-                t={tt}
-              />
-            </div>
 
-            {/* Map toolbar */}
-            <div className="absolute top-3 left-3 flex flex-col sm:flex-row gap-2">
-              <button
-                className="btn btn-ghost btn-sm"
-                title={tr(tt,'showAll','Show all visible results')}
-                onClick={() => setMapFilterActive(false)}
-                disabled={!mapFilterActive}
-              >
-                {tr(tt,'showAll','Show all')}
-              </button>
-              <button
-                className="btn btn-primary btn-sm"
-                title={tr(tt,'searchArea','Filter to current map area')}
-                onClick={() => setMapFilterActive(true)}
-                disabled={!mapBounds}
-              >
-                {tr(tt,'searchArea','Search this area')}
-              </button>
-            </div>
-
-            {/* Selected preview card */}
-            {selectedPkg && (
-              <div className="absolute left-1/2 -translate-x-1/2 bottom-3 w-[min(680px,90vw)]">
-                <div className="card shadow-xl">
-                  <div className="card-body flex gap-3">
-                    <img
-                      src={imgListFrom(selectedPkg)[0]}
-                      alt=""
-                      className="hidden sm:block w-32 h-24 object-cover rounded-md"
+              {/* Contenido de filtros */}
+              <div className={`space-y-6 ${showFilters ? 'block' : 'hidden lg:block'}`}>
+                {/* Buscar */}
+                <div>
+                  <label className="font-tequilla text-sm font-medium text-slate-700 mb-2 block">
+                    {tr(tt, 'searchLabel', 'Buscar por título o descripción')}
+                  </label>
+                  <div className="relative">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+                    <input 
+                      type="text" 
+                      placeholder={tr(tt, 'searchPlaceholder', 'Escribe aquí...')}
+                      value={q} 
+                      onChange={(e) => setQ(e.target.value)}
+                      className="w-full pl-10 pr-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
                     />
-                    <div className="flex-1">
-                      <div className="flex items-start justify-between gap-3">
-                        <div>
-                          <h3 className="font-semibold line-clamp-1">{selectedPkg.title}</h3>
-                          <p className="text-sm text-slate-600 line-clamp-2">
-                            {selectedPkg.shortDescription || shortText(selectedPkg.description, 120)}
-                          </p>
-                        </div>
-                        <button
-                          className="btn btn-ghost btn-sm"
-                          onClick={() => setSelectedId(null)}
-                          aria-label={tr(tt,'close','Close')}
-                          title={tr(tt,'close','Close')}
-                        >
-                          ✕
-                        </button>
+                  </div>
+                </div>
+
+                {/* Ciudad */}
+                <div>
+                  <label className="font-tequilla text-sm font-medium text-slate-700 mb-2 block">
+                    {tr(tt, 'city', 'Ciudad')}
+                  </label>
+                  <select 
+                    value={city} 
+                    onChange={(e) => setCity(e.target.value)}
+                    className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white"
+                  >
+                    {CITIES.map((c) => (
+                      <option key={c.value || 'all'} value={c.value}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Categoría */}
+                <div>
+                  <label className="font-tequilla text-sm font-medium text-slate-700 mb-2 block">
+                    {tr(tt, 'category', 'Categoría')}
+                  </label>
+                  <select 
+                    value={category} 
+                    onChange={(e) => setCategory(e.target.value)}
+                    className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white"
+                  >
+                    {categories.map((cat) => (
+                      <option key={cat.value || 'all'} value={cat.value}>
+                        {cat.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Ordenar por */}
+                <div>
+                  <label className="font-tequilla text-sm font-medium text-slate-700 mb-2 block">
+                    {tr(tt, 'sortBy', 'Ordenar por')}
+                  </label>
+                  <select 
+                    value={sort} 
+                    onChange={(e) => setSort(e.target.value)}
+                    className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white"
+                  >
+                    {SORTS.map((s) => (
+                      <option key={s.v || 'rel'} value={s.v}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Rango de precio */}
+                <div>
+                  <label className="font-tequilla text-sm font-medium text-slate-700 mb-2 block">
+                    {tr(tt, 'priceRange', 'Rango de precio')}
+                  </label>
+                  <div className="space-y-4">
+                    <div className="flex gap-3">
+                      <div className="flex-1">
+                        <input 
+                          type="number" 
+                          placeholder={tr(tt, 'minPrice', 'S/. 0')}
+                          value={minPrice} 
+                          onChange={(e) => setMinPrice(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        />
                       </div>
-                      <div className="mt-2 flex items-center justify-between">
-                        <span className="text-brand-700 font-semibold">
-                          {money(Number(selectedPkg.effectivePrice ?? selectedPkg.price), selectedPkg.currency)}
-                        </span>
-                        <Link href={`/${locale}/packages/${selectedPkg.slug}`} className="btn btn-primary btn-sm">
-                          {tr(tt,'viewDetails','View details')}
-                        </Link>
+                      <div className="flex-1">
+                        <input 
+                          type="number" 
+                          placeholder={tr(tt, 'maxPrice', 'S/. 10,000')}
+                          value={maxPrice} 
+                          onChange={(e) => setMaxPrice(e.target.value)}
+                          className="w-full px-3 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="px-1">
+                      <div className="h-2 bg-slate-200 rounded-full">
+                        <div 
+                          className="h-full rounded-full"
+                          style={{ 
+                            width: '100%',
+                            background: 'linear-gradient(90deg, #0086C0, #0E374A)'
+                          }}
+                        />
                       </div>
                     </div>
                   </div>
                 </div>
+
+                {/* Duración máxima */}
+                <div>
+                  <label className="font-tequilla text-sm font-medium text-slate-700 mb-2 block">
+                    {tr(tt, 'maxDuration', 'Duración máxima')}
+                  </label>
+                  <input 
+                    type="number" 
+                    placeholder={tr(tt, 'maxDurationPlaceholder', '≤ horas')}
+                    value={maxDur} 
+                    onChange={(e) => setMaxDur(e.target.value)}
+                    className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none"
+                  />
+                </div>
+
+                {/* Resultados por página */}
+                <div>
+                  <label className="font-tequilla text-sm font-medium text-slate-700 mb-2 block">
+                    {tr(tt, 'resultsPerPage', 'Resultados por página')}
+                  </label>
+                  <select 
+                    className="w-full px-3 py-2.5 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none bg-white"
+                    value={limit} 
+                    onChange={(e) => {setPage(1); setLimit(parseInt(e.target.value, 10));}}
+                  >
+                    {LIMIT_OPTIONS.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Botones de acción */}
+                <div className="pt-4 border-t border-slate-200">
+                  <div className="flex gap-3">
+                    <button 
+                      onClick={onClearFilters}
+                      className="flex-1 px-4 py-2.5 rounded-lg font-bree text-white transition-all hover:scale-105 shadow-md"
+                      style={{ backgroundColor: '#A3B117' }}
+                    >
+                      {tr(tt, 'clear', 'Limpiar')}
+                      {activeFiltersCount > 0 && (
+                        <span className="ml-2 bg-white/20 px-2 py-0.5 rounded-full text-xs">
+                          {activeFiltersCount}
+                        </span>
+                      )}
+                    </button>
+                    <button 
+                      onClick={onApplyFilters}
+                      className="flex-1 px-4 py-2.5 rounded-lg font-bree text-white transition-all hover:scale-105 shadow-md"
+                      style={{ backgroundColor: '#0086C0' }}
+                      aria-busy={loading ? 'true' : 'false'}
+                    >
+                      {tr(tt, 'apply', 'Aplicar')}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Contenido principal */}
+          <div className="flex-1">
+            {err && (
+              <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 mb-8">
+                <p className="font-tequilla text-red-600">{err}</p>
+                <button onClick={fetchData} className="mt-3 px-4 py-2 rounded-xl font-bree text-white" style={{ backgroundColor: '#0086C0' }}>
+                  {tr(tt, 'retry', 'Reintentar')}
+                </button>
               </div>
             )}
+
+            {/* Loading State */}
+            {loading ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6" aria-hidden="true">
+                {Array.from({ length: limit > 9 ? 9 : limit }).map((_, i) => (
+                  <div key={i} className="card-hover bg-white rounded-2xl overflow-hidden shadow-md border-2 border-slate-200">
+                    <div className="relative h-64 w-full bg-slate-200 animate-pulse" />
+                    <div className="p-6">
+                      <div className="h-4 bg-slate-200 rounded w-2/3 animate-pulse mb-3" />
+                      <div className="h-3 bg-slate-200 rounded w-1/2 animate-pulse" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : view === 'map' ? (
+              /* Vista Mapa */
+              !isClient ? (
+                <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+                  <div className="h-[600px] flex items-center justify-center bg-gradient-to-br from-slate-50 to-slate-100 rounded-xl">
+                    <div className="text-center">
+                      <MapPin size={48} className="mx-auto mb-4" style={{ color: '#0086C0' }} />
+                      <p className="font-bree text-xl mb-2" style={{ color: '#0E374A' }}>
+                        {tr(tt, 'loadingMap', 'Cargando mapa...')}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="relative">
+                  <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
+                    <PackagesMap packages={mapPackages} onSelect={(p) => setSelectedId(p?._id || p?.id || p?.slug)} selectedId={selectedId} onBoundsChanged={(b) => setMapBounds(b)} center={CITY_CENTER.Others} zoom={5} t={tt} />
+                  </div>
+                  <div className="absolute top-11 left-11 flex gap-2 z-[1001]">
+                    <button className="px-4 py-2 rounded-xl font-bree text-sm text-white transition-all hover:scale-105 shadow-md" style={{ backgroundColor: '#A3B117' }} title={tr(tt, 'showAll', 'Mostrar todos')} onClick={() => setMapFilterActive(false)} disabled={!mapFilterActive}>
+                      {tr(tt, 'showAll', 'Mostrar todos')}
+                    </button>
+                    <button className="px-4 py-2 rounded-xl font-bree text-sm text-white transition-all hover:scale-105 shadow-md" style={{ backgroundColor: '#0086C0' }} title={tr(tt, 'searchArea', 'Buscar en esta área')} onClick={() => setMapFilterActive(true)} disabled={!mapBounds}>
+                      {tr(tt, 'searchArea', 'Buscar en esta área')}
+                    </button>
+                  </div>
+                  {selectedPkg && (
+                    <div className="absolute top-11 left-11 z-[1002] w-80 bg-white rounded-2xl shadow-2xl overflow-hidden border-4 border-[#8b9b3a]">
+                      <div className="relative h-52">
+                        <img src={imgListFrom(selectedPkg)[0]} alt={selectedPkg.title} className="w-full h-full object-cover" />
+                        <button onClick={() => setSelectedId(null)} className="absolute top-3 left-3 w-9 h-9 bg-white rounded-md flex items-center justify-center shadow-lg hover:bg-gray-100 transition-colors font-bold text-xl text-gray-700" aria-label={tr(tt, 'close', 'Cerrar')}>
+                          +
+                        </button>
+                      </div>
+                      <div className="p-6">
+                        <h3 className="font-bree text-2xl mb-1" style={{ color: '#0E374A' }}>
+                          {selectedPkg.title}
+                        </h3>
+                        <p className="font-tequilla text-sm text-slate-500 mb-4">{selectedPkg.city || 'Perú'}</p>
+                        {selectedPkg.durationHours && (
+                          <p className="text-xs text-gray-500 flex items-center gap-1">
+                            <Clock className="w-3 h-3" />
+                            {selectedPkg.durationHours}h
+                          </p>
+                        )}
+                        <div className="flex items-center justify-end mb-5">
+                          <div className="bg-[#2d7a9e] text-white px-5 py-2.5 rounded-full flex items-center gap-2 shadow-md">
+                            <span className="text-base">📍</span>
+                            <span className="font-bree font-bold text-base">
+                              {selectedPkg.currency || 'USD'} {Number(selectedPkg.effectivePrice ?? selectedPkg.price).toFixed(2)}
+                            </span>
+                          </div>
+                        </div>
+                        <Link href={`/${locale}/packages/${selectedPkg.slug}`} className="block w-full bg-[#8b9b3a] hover:bg-[#737f2f] text-white text-center font-bree font-bold py-3.5 rounded-lg transition-colors text-base">
+                          {tr(tt, 'viewDetails', 'Ver detalles')} →
+                        </Link>
+                      </div>
+                    </div>
+                  )}
+                  {selectedPkg && imgListFrom(selectedPkg)[1] && (
+                    <div className="absolute top-11 right-11 z-[999] w-32 h-32 rounded-lg overflow-hidden shadow-xl border-2 border-white">
+                      <img src={imgListFrom(selectedPkg)[1]} alt="Vista secundaria" className="w-full h-full object-cover" />
+                    </div>
+                  )}
+                </div>
+              )
+            ) : pageItems.length === 0 ? (
+              /* No hay resultados */
+              <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-12 text-center">
+                <p className="font-bree text-xl mb-2" style={{ color: '#0E374A' }}>
+                  {tr(tt, 'noPackages', 'No se encontraron paquetes')}
+                </p>
+                <p className="font-tequilla text-slate-600 mb-4">
+                  {tr(tt, 'removeFilters', 'Intenta ajustar los filtros para ver más resultados')}
+                </p>
+                <button onClick={onClearFilters} className="px-6 py-2.5 rounded-xl font-bree text-white transition-all hover:scale-105 shadow-md" style={{ backgroundColor: '#0086C0' }}>
+                  {tr(tt, 'clear', 'Limpiar filtros')}
+                </button>
+              </div>
+            ) : (
+              /* Vista Lista/Grid */
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {pageItems.map((p) => {
+  const id = p._id || p.id || p.slug;
+  const images = imgListFrom(p);
+  const promo = !!p.isPromoActive && (p.effectivePrice ?? null) !== null;
+  const priceNow = Number(p.effectivePrice ?? p.price);
+  const rawPct = promo && Number(p.price) > 0 ? Math.round((1 - priceNow / Number(p.price)) * 100) : Number(p?.promoPercent) || 0;
+  const percent = Math.max(0, Math.min(100, rawPct || 0));
+  const discount = promo && Number(p.price) > priceNow ? Number(p.price) - priceNow : 0;
+  
+  const randomVicuna = vicunaImages[Math.floor(Math.random() * vicunaImages.length)];
+
+  return (
+    <Link 
+      key={id} 
+      href={`/${locale}/packages/${p.slug}`} 
+      className="group relative bg-white rounded-2xl overflow-hidden shadow-md hover:shadow-xl transition-all duration-300 hover:-translate-y-1 flex flex-col h-full border border-gray-100"
+    >
+      <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#0086C0] to-[#0E374A]"></div>
+      
+      <div className="relative h-48 overflow-hidden flex-shrink-0">
+        {images[0] && (
+          <img 
+            src={images[0]} 
+            alt={p.title} 
+            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" 
+            loading="lazy" 
+            decoding="async" 
+          />
+        )}
+        
+        <div className="absolute inset-0 bg-gradient-to-t from-black/30 to-transparent opacity-50"></div>
+        
+        <div className="absolute top-3 left-3 right-3 flex justify-between items-start">
+          {p.durationHours && (
+            <div className="px-3 py-1.5 rounded-lg bg-[#0086C0] shadow-md flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-white" />
+              <span className="font-bree text-xs text-white font-medium">
+                {p.durationHours}h
+              </span>
+            </div>
+          )}
+          
+          {promo && discount > 0 && (
+            <div className="px-3 py-1.5 rounded-lg bg-red-600 shadow-md">
+              <span className="font-bree text-xs font-bold text-white">
+                -{percent}% OFF
+              </span>
+            </div>
+          )}
+        </div>
+        
+        <div className="absolute bottom-3 left-3">
+          <div className="px-3 py-1.5 rounded-lg bg-black/50 backdrop-blur-sm">
+            <p className="font-tequilla text-xs text-white flex items-center gap-1">
+              <MapPin size={12} className="text-white" />
+              {p.city || tr(tt, 'peru', 'Perú')}
+            </p>
           </div>
-        )
-      ) : pageItems.length === 0 ? (
-        <div className="card">
-          <div className="card-body">
-            <p className="text-slate-600">{tr(tt,'noPackages','No packages match your filters.')}</p>
-            <ul className="list-disc pl-5 text-slate-500 text-sm mt-2 space-y-1">
-              <li>{tr(tt,'tip.removeFilters','Try removing some filters.')}</li>
-              <li>{tr(tt,'tip.raiseLimits','Increase the maximum price or duration.')}</li>
-              <li>{tr(tt,'tip.broaderQuery','Search with a broader keyword.')}</li>
-            </ul>
-            <div className="mt-3">
-              <button className="btn btn-ghost" onClick={onClearFilters}>
-                {tr(tt,'clear','Clear')}
-              </button>
+        </div>
+      </div>
+      
+      <div className="p-4 flex flex-col flex-grow">
+        <div className="mb-3">
+          <span className="inline-block px-2 py-1 bg-[#0E374A]/10 rounded">
+            <span className="font-tequilla text-xs uppercase tracking-wider font-medium" style={{ color: '#0E374A' }}>
+              {p.category || tr(tt, 'adventure', 'Aventura')}
+            </span>
+          </span>
+        </div>
+        
+        <h3 className="font-bree text-base font-bold mb-3 line-clamp-2 group-hover:text-[#0086C0] transition-colors leading-tight" style={{ color: '#0E374A' }}>
+          {p.title}
+        </h3>
+        
+        <div className="relative mb-4">
+          <div className="flex items-start justify-between">
+            <div className="flex-1">
+              {promo && discount > 0 ? (
+                <>
+                  <div className="flex items-baseline gap-2">
+                    <span className="font-bree text-2xl font-bold" style={{ color: '#0086C0' }}>
+                      {money(priceNow, p.currency)}
+                    </span>
+                    <span className="font-tequilla text-sm text-gray-500 line-through">
+                      {money(Number(p.price), p.currency)}
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center gap-2">
+                    <span className="font-bree text-xs font-medium px-2 py-1 rounded bg-[#A3B117]/10" style={{ color: 'red' }}>
+                      {tr(tt, 'youSave', 'Ahorras')} {money(discount, p.currency)}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-baseline gap-1">
+                    <span className="font-bree text-lg" style={{ color: '#0086C0' }}>
+                      {p.currency}
+                    </span>
+                    <span className="font-bree text-2xl font-bold ml-1" style={{ color: '#0E374A' }}>
+                      {priceNow.toLocaleString()}
+                    </span>
+                  </div>
+                  <p className="font-tequilla text-xs text-gray-600 mt-1">
+                    {tr(tt, 'perPerson', 'Precio por persona')}
+                  </p>
+                </>
+              )}
+              
+              <div className="flex items-center gap-3 mt-3 text-xs text-gray-500">
+                <div className="flex items-center gap-1">
+                  <div className="w-2 h-2 rounded-full bg-[#0086C0]"></div>
+                  <span className="font-tequilla">
+                    {tr(tt, 'includesTaxes', 'Incluye impuestos')}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <Star size={12} className="text-[#A3B117]" fill="#A3B117" />
+                  <span className="font-bree">4.5</span>
+                </div>
+              </div>
+            </div>
+            
+            <div className="relative w-16 h-16 ml-3 flex-shrink-0">
+              <div className="absolute inset-0 bg-gradient-to-br from-[#0086C0]/20 to-[#0E374A]/20 rounded-full"></div>
+              <div className="absolute inset-2 bg-gradient-to-br from-[#0086C0]/10 to-[#0E374A]/10 rounded-full border border-[#0086C0]/30"></div>
+              <img 
+                src={randomVicuna} 
+                alt="Vicuña" 
+                className="absolute inset-0 w-full h-full object-contain p-2 opacity-90"
+              />
+              
+              <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-transparent via-white/20 to-transparent opacity-30"></div>
             </div>
           </div>
         </div>
-      ) : (
-        <>
-          {/* Nicer package cards grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {pageItems.map((p) => {
-              const id = p._id || p.id || p.slug;
-              const images = imgListFrom(p);
-              const promo = !!p.isPromoActive && (p.effectivePrice ?? null) !== null;
-              const priceNow = Number(p.effectivePrice ?? p.price);
-              const rawPct = promo && Number(p.price) > 0
-                ? Math.round((1 - priceNow / Number(p.price)) * 100)
-                : (Number(p?.promoPercent) || 0);
-              const percent = Math.max(0, Math.min(100, rawPct || 0));
-              const blurb = p.shortDescription || p.summary || shortText(p.description, 140);
-
-              return (
-                <Link
-                  key={id}
-                  href={`/${locale}/packages/${p.slug}`} 
-                  className="group block overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm hover:shadow-md transition-shadow"
-                >
-                  <div className="relative h-56 w-full overflow-hidden">
-                    {/* hover slider */}
-                    {images.map((src, i) => (
-                      <img
-                        key={`${src}-${i}`}
-                        src={src}
-                        alt={i === 0 ? p.title : ''}
-                        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${i === 0 ? 'opacity-100 group-hover:opacity-0' : 'opacity-0 group-hover:opacity-100'}`}
-                        loading={i === 0 ? 'lazy' : 'eager'}
-                        decoding="async"
-                      />
-                    ))}
-                    <div className="absolute top-3 left-3 flex gap-2">
-                      {p.city && <span className="badge">{p.city}</span>}
-                      {promo && (
-                        <span className="badge bg-amber-500 text-white">
-                          {percent > 0 ? `-${percent}%` : tr(tt,'promo','Deal')}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="p-4">
-                    <h3 className="font-semibold text-lg line-clamp-1">{p.title}</h3>
-                    <p className="text-slate-600 text-sm line-clamp-2">{blurb}</p>
-
-                    <div className="mt-3 flex items-center justify-between">
-                      <div className="text-brand-700">
-                        {promo ? (
-                          <>
-                            <span className="line-through text-slate-500 mr-2">
-                              {money(p.price, p.currency)}
-                            </span>
-                            <span className="font-semibold">{money(priceNow, p.currency)}</span>
-                          </>
-                        ) : (
-                          <span className="font-semibold">{money(priceNow, p.currency)}</span>
-                        )}
-                      </div>
-                      <span className="text-xs text-slate-500">
-                        {p.durationHours || 8} {tr(tt,'hours','h')}
-                      </span>
-                    </div>
-
-                    {Array.isArray(p.languages) && p.languages.length > 0 && (
-                      <div className="mt-2 text-xs text-slate-500">
-                        {tr(tt,'availableIn','Languages')}: {p.languages.join(', ')}
-                      </div>
-                    )}
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-
-          {/* Pagination */}
-          <div className="flex items-center justify-between mt-6">
-            <div className="text-sm text-slate-600">
-              {tr(tt,'page','Page')} {page} {tr(tt,'of','of')} {pages}
+        
+        <div className="mt-auto pt-4 border-t border-gray-100">
+          <button className="w-full py-3 rounded-lg font-bree text-sm font-medium text-white transition-all duration-300 group-hover:scale-[1.02] hover:shadow-md"
+            style={{ 
+              backgroundColor: '#0086C0',
+              backgroundImage: 'linear-gradient(to right, #0086C0, #0E374A)'
+            }}
+          >
+            <div className="flex items-center justify-center gap-2">
+              <span>{tr(tt, 'viewDetails', 'Ver detalles')}</span>
+              <span className="group-hover:translate-x-1 transition-transform">→</span>
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                className="btn btn-ghost"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                ← {tr(tt,'prev','Previous')}
-              </button>
-              <label className="sr-only" htmlFor="limit">
-                {tr(tt,'perPage','Items per page')}
-              </label>
-              <select
-                id="limit"
-                className="input"
-                value={limit}
-                onChange={(e) => { setPage(1); setLimit(parseInt(e.target.value, 10)); }}
-              >
-                {LIMIT_OPTIONS.map((n) => (
-                  <option key={n} value={n}>
-                    {n}/{tr(tt,'perPageShort','page')}
-                  </option>
-                ))}
-              </select>
-              <button
-                className="btn btn-ghost"
-                disabled={page >= pages}
-                onClick={() => setPage((p) => Math.min(pages, p + 1))}
-              >
-                {tr(tt,'next','Next')} →
-              </button>
-            </div>
+          </button>
+        </div>
+      </div>
+    </Link>
+  );
+})}
+
+
+                  
+                </div>
+                
+                {/* Paginación */}
+                {pages > 1 && (
+                  <div className="flex items-center justify-center gap-2 mt-8">
+                    <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page === 1} className="px-4 py-2 rounded-xl font-bree text-white disabled:opacity-50 disabled:cursor-not-allowed transition-all hover:scale-105" style={{ backgroundColor: '#0086C0' }}>
+                      ← {tr(tt, 'prev', 'Anterior')}
+                    </button>
+                    <span className="font-tequilla text-slate-600 px-4">
+                      {tr(tt, 'page', 'Página')} {page} {tr(tt, 'of', 'de')} {pages}
+                    </span>
+                    <button onClick={() => setPage((p) => Math.min(pages, p + 1))} disabled={page === pages} className="px-4 py-2 rounded-xl font-bree text-white disabled:opacity-50 disabled:cursor-not-allowed transition-all hover:scale-105" style={{ backgroundColor: '#0086C0' }}>
+                      {tr(tt, 'next', 'Siguiente')} →
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
           </div>
-        </>
-      )}
-    </section>
+        </div>
+      </div>
+    </div>
   );
 }

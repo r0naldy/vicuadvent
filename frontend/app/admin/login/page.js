@@ -153,7 +153,7 @@ function AdminLoginInner() {
   }
 
   return (
-    <section className="container-default py-10 flex justify-center">
+    <section className="container-default py-20 flex justify-center">
       <form
         onSubmit={login}
         className="card w-full max-w-md p-6 space-y-5"

@@ -113,7 +113,7 @@ export default function EditPackagePage() {
   return (
     <AdminGuard>
       <main>
-        <section className="container-default py-8" aria-busy={loading ? 'true' : 'false'}>
+        <section className="container-default py-20" aria-busy={loading ? 'true' : 'false'}>
           {/* Breadcrumb + actions */}
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-4">
             <div className="flex items-center gap-2 text-sm text-slate-600">
